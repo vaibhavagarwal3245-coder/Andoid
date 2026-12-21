@@ -11,6 +11,8 @@ permissions:
 env:
   APP_VERSION: "1.6"
   APP_BUILD: "16"
+  ANDROID_HOME: /usr/local/lib/android/sdk
+  ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
 
 jobs:
   build:
@@ -48,69 +50,67 @@ jobs:
         with:
           gradle-version: "8.9"
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Accept Android SDK licenses
+      - name: Pre-accept Android SDK licenses
         shell: bash
         run: |
           set -euo pipefail
-          export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          echo "ANDROID_HOME=$ANDROID_HOME"
           mkdir -p "$ANDROID_HOME/licenses"
+          printf '%s\n' \
+            "24333f8a63b6825ea9c5514fde331f5d9895e49" \
+            > "$ANDROID_HOME/licenses/android-sdk-license"
+          printf '%s\n' \
+            "84831b9409646a918e30573bab4c9c91346d8abd" \
+            > "$ANDROID_HOME/licenses/android-sdk-preview-license"
+          printf '%s\n' \
+            "601085b94cd77f0b54ff86406957099ebe79c4d6" \
+            > "$ANDROID_HOME/licenses/android-googletv-license"
+          printf '%s\n' \
+            "859f317696f67ef3d7f30a50a5560e7834b43992" \
+            > "$ANDROID_HOME/licenses/android-sdk-arm-dbt-license"
+          printf '%s\n' \
+            "33b6a2b526afa691493f9792f6e7a0f5fd1c2b58" \
+            > "$ANDROID_HOME/licenses/google-gdk-license"
+          printf '%s\n' \
+            "e9acab5b5fbb560a72cfaeccd8735509e039f6c1" \
+            > "$ANDROID_HOME/licenses/mips-android-sysimage-license"
+          printf '%s\n' \
+            "d975f751698a77b662f1254ddbeed4841bb37077" \
+            > "$ANDROID_HOME/licenses/intel-android-extra-license"
+          echo "Licenses written:"
+          ls -la "$ANDROID_HOME/licenses"
 
-          # Write known license hashes (non-interactive; no sdkmanager prompt)
-          cat > "$ANDROID_HOME/licenses/android-sdk-license" << 'LIC'
-          24333f8a63b6825ea9c5514fde331f5d9895e49
-          LIC
-          cat > "$ANDROID_HOME/licenses/android-sdk-preview-license" << 'LIC'
-          84831b9409646a918e30573bab4c9c91346d8abd
-          LIC
-          cat > "$ANDROID_HOME/licenses/android-googletv-license" << 'LIC'
-          601085b94cd77f0b54ff86406957099ebe79c4d6
-          LIC
-          cat > "$ANDROID_HOME/licenses/android-sdk-arm-dbt-license" << 'LIC'
-          859f317696f67ef3d7f30a50a5560e7834b43992
-          LIC
-          cat > "$ANDROID_HOME/licenses/google-gdk-license" << 'LIC'
-          33b6a2b526afa691493f9792f6e7a0f5fd1c2b58
-          LIC
-          cat > "$ANDROID_HOME/licenses/mips-android-sysimage-license" << 'LIC'
-          e9acab5b5fbb560a72cfaeccd8735509e039f6c1
-          LIC
-          cat > "$ANDROID_HOME/licenses/intel-android-extra-license" << 'LIC'
-          d975f751698a77b662f1254ddbeed4841bb37077
-          LIC
-          cat > "$ANDROID_HOME/licenses/android-sdk-intel-uoe-license" << 'LIC'
-          601085b94cd77f0b54ff86406957099ebe79c4d6
-          LIC
-
-          # Also try sdkmanager once, fully non-interactive
-          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager 2>/dev/null | sort | tail -n1 || true)"
-          if [ -n "$SDKMANAGER" ]; then
-            yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
-          fi
-          echo "Licenses ready under $ANDROID_HOME/licenses"
-          ls -la "$ANDROID_HOME/licenses" || true
-
-      - name: Install platform tools / build-tools / platform
+      - name: Ensure cmdline-tools and required packages
         shell: bash
         run: |
           set -euo pipefail
-          export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager 2>/dev/null | sort | tail -n1)"
-          yes | "$SDKMANAGER" \
+          # Prefer any existing sdkmanager on the runner
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager 2>/dev/null | sort | tail -n1 || true)"
+          if [ -z "$SDKMANAGER" ]; then
+            echo "Downloading cmdline-tools..."
+            curl -fsSL -o /tmp/cmdtools.zip \
+              https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+            mkdir -p "$ANDROID_HOME/cmdline-tools"
+            unzip -q /tmp/cmdtools.zip -d "$ANDROID_HOME/cmdline-tools"
+            # normalize folder name to latest
+            if [ -d "$ANDROID_HOME/cmdline-tools/cmdline-tools" ]; then
+              rm -rf "$ANDROID_HOME/cmdline-tools/latest"
+              mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
+            fi
+            SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          fi
+          echo "Using $SDKMANAGER"
+          # Install only what we need (licenses already on disk → no interactive prompt)
+          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" \
             "platform-tools" \
             "platforms;android-35" \
-            "build-tools;35.0.0" \
-            >/dev/null || true
+            "build-tools;35.0.0"
+          echo "SDK packages ready"
 
       - name: Build debug APK
         working-directory: ${{ env.PROJECT_DIR }}
         run: |
           set -euo pipefail
-          export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          export ANDROID_SDK_ROOT="$ANDROID_HOME"
+          export ANDROID_HOME ANDROID_SDK_ROOT
           gradle assembleDebug --no-daemon --stacktrace
 
       - name: Extract APK to fixed path
@@ -126,7 +126,6 @@ jobs:
           OUT="Kodex-${APP_VERSION}-b${APP_BUILD}.apk"
           cp -f "$APK" "$OUT"
           echo "APK_OUT=$OUT" >> "$GITHUB_ENV"
-          echo "Extracted APK:"
           ls -la "$OUT"
           echo "Source was: $APK"
 
