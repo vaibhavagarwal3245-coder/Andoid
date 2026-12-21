@@ -15,7 +15,7 @@ jobs:
       - name: Extract project
         run: |
           mkdir -p /tmp/atharv
-          unzip -q Kodex-fixed.zip -d /tmp/atharv
+          unzip -q Kodex-Android.zip -d /tmp/atharv
 
           SOURCE="/tmp/atharv"
           if [ -d "/tmp/atharv/ATHARV-CODE" ]; then
