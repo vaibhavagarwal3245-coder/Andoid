@@ -1,0 +1,86 @@
+name: Build Kodex Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ "main" ]
+
+permissions:
+  contents: read
+
+env:
+  APP_VERSION: "1.6"
+  APP_BUILD: "16"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Locate Android project
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -f "./app/build.gradle.kts" ] || [ -f "./app/build.gradle" ]; then
+            DIR="$(pwd)"
+          else
+            FOUND=$(find . -maxdepth 4 -type f \( -path '*/app/build.gradle.kts' -o -path '*/app/build.gradle' \) | head -n1 || true)
+            if [ -z "$FOUND" ]; then
+              echo "::error::Android app module not found. Push the full Kodex Android project."
+              find . -maxdepth 3 -not -path './.git/*' | head -60
+              exit 1
+            fi
+            DIR=$(cd "$(dirname "$(dirname "$FOUND")")" && pwd)
+          fi
+          echo "PROJECT_DIR=$DIR" >> "$GITHUB_ENV"
+          echo "Project folder: $DIR"
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Accept Android licenses
+        run: yes | sdkmanager --licenses >/dev/null || true
+
+      - name: Build debug APK
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          set -euo pipefail
+          gradle assembleDebug --no-daemon --stacktrace
+
+      - name: Extract APK to fixed path
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          set -euo pipefail
+          APK=$(find app/build/outputs/apk -type f -name '*.apk' | head -n1)
+          if [ -z "$APK" ] || [ ! -f "$APK" ]; then
+            echo "::error::No APK found under app/build/outputs/apk"
+            find app/build -type f 2>/dev/null | head -80 || true
+            exit 1
+          fi
+          OUT="Kodex-${APP_VERSION}-b${APP_BUILD}.apk"
+          cp -f "$APK" "$OUT"
+          echo "APK_OUT=$OUT" >> "$GITHUB_ENV"
+          echo "Extracted APK:"
+          ls -la "$OUT"
+          echo "Source was: $APK"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Kodex-android-APK
+          path: ${{ env.PROJECT_DIR }}/${{ env.APK_OUT }}
+          if-no-files-found: error
+          retention-days: 14
