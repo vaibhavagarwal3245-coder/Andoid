@@ -17,9 +17,11 @@ android {
         versionName = "1.6"
 
         ndk {
+            // Chaquopy requires at least one ABI; arm64 covers modern devices
             abiFilters += listOf("arm64-v8a")
         }
 
+        // Chaquopy extension (plugin must resolve from https://chaquo.com/maven)
         python {
             version = "3.12"
         }
