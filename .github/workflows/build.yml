@@ -51,13 +51,66 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Accept Android licenses
-        run: yes | sdkmanager --licenses >/dev/null || true
+      - name: Accept Android SDK licenses
+        shell: bash
+        run: |
+          set -euo pipefail
+          export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          mkdir -p "$ANDROID_HOME/licenses"
+
+          # Write known license hashes (non-interactive; no sdkmanager prompt)
+          cat > "$ANDROID_HOME/licenses/android-sdk-license" << 'LIC'
+          24333f8a63b6825ea9c5514fde331f5d9895e49
+          LIC
+          cat > "$ANDROID_HOME/licenses/android-sdk-preview-license" << 'LIC'
+          84831b9409646a918e30573bab4c9c91346d8abd
+          LIC
+          cat > "$ANDROID_HOME/licenses/android-googletv-license" << 'LIC'
+          601085b94cd77f0b54ff86406957099ebe79c4d6
+          LIC
+          cat > "$ANDROID_HOME/licenses/android-sdk-arm-dbt-license" << 'LIC'
+          859f317696f67ef3d7f30a50a5560e7834b43992
+          LIC
+          cat > "$ANDROID_HOME/licenses/google-gdk-license" << 'LIC'
+          33b6a2b526afa691493f9792f6e7a0f5fd1c2b58
+          LIC
+          cat > "$ANDROID_HOME/licenses/mips-android-sysimage-license" << 'LIC'
+          e9acab5b5fbb560a72cfaeccd8735509e039f6c1
+          LIC
+          cat > "$ANDROID_HOME/licenses/intel-android-extra-license" << 'LIC'
+          d975f751698a77b662f1254ddbeed4841bb37077
+          LIC
+          cat > "$ANDROID_HOME/licenses/android-sdk-intel-uoe-license" << 'LIC'
+          601085b94cd77f0b54ff86406957099ebe79c4d6
+          LIC
+
+          # Also try sdkmanager once, fully non-interactive
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager 2>/dev/null | sort | tail -n1 || true)"
+          if [ -n "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          fi
+          echo "Licenses ready under $ANDROID_HOME/licenses"
+          ls -la "$ANDROID_HOME/licenses" || true
+
+      - name: Install platform tools / build-tools / platform
+        shell: bash
+        run: |
+          set -euo pipefail
+          export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager 2>/dev/null | sort | tail -n1)"
+          yes | "$SDKMANAGER" \
+            "platform-tools" \
+            "platforms;android-35" \
+            "build-tools;35.0.0" \
+            >/dev/null || true
 
       - name: Build debug APK
         working-directory: ${{ env.PROJECT_DIR }}
         run: |
           set -euo pipefail
+          export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          export ANDROID_SDK_ROOT="$ANDROID_HOME"
           gradle assembleDebug --no-daemon --stacktrace
 
       - name: Extract APK to fixed path
