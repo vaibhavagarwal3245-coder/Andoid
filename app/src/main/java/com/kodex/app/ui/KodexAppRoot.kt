@@ -98,9 +98,9 @@ fun KodexAppRoot(
             Sidebar(
                 store = store,
                 treeTick = treeTick,
-                onSelect = {
-                    store.selectedFile?.let { store.save(it, editorText) }
-                    store.select(it)
+                onSelect = { file ->
+                    store.selectedFile?.let { cur -> store.save(cur, editorText) }
+                    store.select(file)
                     refreshEditor()
                 },
                 onNewFile = { name ->
@@ -194,7 +194,7 @@ private fun TopBar(
         verticalAlignment = Alignment.CenterVertically
     ) {
         IconButton(onClick = onToggleSidebar) {
-            Icon(if (showSidebar) Icons.Default.MenuOpen else Icons.Default.Menu, null, tint = Accent)
+            Icon(if (showSidebar) Icons.Default.Menu else Icons.Default.Menu, null, tint = Accent)
         }
         Text(fileName, color = KodexColors.onBg, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
         if (isRunning) {
@@ -208,11 +208,11 @@ private fun TopBar(
                 Text("Run")
             }
         }
-        IconButton(onClick = onSave) { Icon(Icons.Default.Save, null, tint = KodexColors.secondaryText) }
+        IconButton(onClick = onSave) { Icon(Icons.Default.Check, null, tint = KodexColors.secondaryText) }
         IconButton(onClick = onSql) {
-            Icon(Icons.Default.Storage, null, tint = if (showSql) Accent else KodexColors.secondaryText)
+            Icon(Icons.Default.List, null, tint = if (showSql) Accent else KodexColors.secondaryText)
         }
-        IconButton(onClick = onHtml) { Icon(Icons.Default.Language, null, tint = KodexColors.secondaryText) }
+        IconButton(onClick = onHtml) { Icon(Icons.Default.Info, null, tint = KodexColors.secondaryText) }
     }
 }
 
@@ -235,10 +235,10 @@ private fun Sidebar(
             Text("FILES", color = KodexColors.secondaryText, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.weight(1f))
             IconButton(onClick = { showNewFile = true }, modifier = Modifier.size(28.dp)) {
-                Icon(Icons.Default.NoteAdd, null, tint = Accent, modifier = Modifier.size(18.dp))
+                Icon(Icons.Default.Add, null, tint = Accent, modifier = Modifier.size(18.dp))
             }
             IconButton(onClick = { showNewFolder = true }, modifier = Modifier.size(28.dp)) {
-                Icon(Icons.Default.CreateNewFolder, null, tint = Accent, modifier = Modifier.size(18.dp))
+                Icon(Icons.Default.AddCircle, null, tint = Accent, modifier = Modifier.size(18.dp))
             }
         }
         HorizontalDivider(color = Accent.copy(alpha = 0.35f))
@@ -255,7 +255,7 @@ private fun Sidebar(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        if (node.isDirectory) Icons.Default.Folder else Icons.Default.Description,
+                        if (node.isDirectory) Icons.Default.Folder else Icons.Default.Star,
                         null,
                         tint = if (node.isDirectory) Accent else KodexColors.secondaryText,
                         modifier = Modifier.size(16.dp)
