@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="kodex_accent">#FF9E6BFF</color>
+    <color name="kodex_pink">#FFFF66BC</color>
+    <color name="kodex_mint">#FF5CFFBF</color>
+    <color name="kodex_bg">#FF0E0C19</color>
+    <color name="kodex_panel">#FF141124</color>
+    <color name="kodex_bar">#FF19152B</color>
+</resources>

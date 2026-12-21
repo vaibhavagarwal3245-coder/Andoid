@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Kodex" parent="android:Theme.Material.NoActionBar">
+        <item name="android:statusBarColor">#FF0E0C19</item>
+        <item name="android:navigationBarColor">#FF0E0C19</item>
+        <item name="android:windowBackground">#FF0E0C19</item>
+        <item name="android:colorPrimary">#FF9E6BFF</item>
+    </style>
+</resources>
