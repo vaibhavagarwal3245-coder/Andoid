@@ -17,8 +17,8 @@ android {
         versionName "1.6"
 
         ndk {
-            // Cover almost all physical phones + common emulators
-            abiFilters "armeabi-v7a", "arm64-v8a", "x86_64"
+            // Chaquopy Python 3.12 only supports these ABIs
+            abiFilters "arm64-v8a", "x86_64"
         }
 
         python {
@@ -50,7 +50,6 @@ android {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
         jniLibs {
-            // Avoid install failures on some devices with 16 KB page size / uncompressed libs
             useLegacyPackaging true
         }
     }
