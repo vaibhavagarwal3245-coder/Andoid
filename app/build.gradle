@@ -21,9 +21,6 @@ android {
             abiFilters "arm64-v8a", "x86_64"
         }
 
-        python {
-            version "3.12"
-        }
     }
 
     buildTypes {
@@ -52,6 +49,14 @@ android {
         jniLibs {
             useLegacyPackaging true
         }
+    }
+}
+
+// Modern Chaquopy DSL
+chaquopy {
+    defaultConfig {
+        version = "3.12"
+        // No pip packages needed for a pure runtime interpreter.
     }
 }
 
