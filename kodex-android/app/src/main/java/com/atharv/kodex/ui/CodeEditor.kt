@@ -8,59 +8,84 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.input.OffsetMapping
-import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.input.TransformedText
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.text.AnnotatedString
 import java.io.File
+import kotlinx.coroutines.flow.distinctUntilChanged
 
-private class HighlightTransformation(private val ext: String) : VisualTransformation {
-    override fun filter(text: AnnotatedString): TransformedText =
-        TransformedText(Highlighter.highlight(text.text, ext), OffsetMapping.Identity)
-}
-
-/** Code editor: syntax highlighting, line numbers, monospace, horizontal scroll for long lines. */
+/** Code editor: line numbers, monospace, horizontal scroll for long lines. */
 @Composable
-fun CodeEditor(file: File, initialText: String, onChange: (String) -> Unit, modifier: Modifier = Modifier) {
-    var value by remember(file.path) { mutableStateOf(TextFieldValue(initialText)) }
-    val transformation = remember(file.extension) { HighlightTransformation(file.extension.lowercase()) }
-    val lineCount = value.text.count { it == '\n' } + 1
-    val numbers = remember(lineCount) { (1..lineCount).joinToString("\n") }
-    val mono = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 14.sp, lineHeight = 20.sp)
+fun CodeEditor(
+    file: File,
+    initialText: String,
+    onChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    // New Compose 1.7+ API: TextFieldState instead of value/onValueChange
+    val state = rememberTextFieldState(initialText)
 
-    Row(modifier.fillMaxSize().background(KodexColors.background).verticalScroll(rememberScrollState())) {
+    // When the user switches files, reset the editor content
+    LaunchedEffect(file.path) {
+        state.edit {
+            replace(0, length, initialText)
+        }
+    }
+
+    // Push text changes outward (debounced naturally by snapshotFlow)
+    LaunchedEffect(state) {
+        snapshotFlow { state.text.toString() }
+            .distinctUntilChanged()
+            .collect { text -> onChange(text) }
+    }
+
+    val lineCount = state.text.count { it == '\n' } + 1
+    val numbers = remember(lineCount) { (1..lineCount).joinToString("\n") }
+    val mono = TextStyle(
+        fontFamily = FontFamily.Monospace,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+        color = KodexColors.text,
+    )
+
+    Row(
+        modifier
+            .fillMaxSize()
+            .background(KodexColors.background)
+            .verticalScroll(rememberScrollState()),
+    ) {
         Text(
-            numbers,
+            text = numbers,
             style = mono.copy(color = KodexColors.muted, textAlign = TextAlign.End),
-            modifier = Modifier.widthIn(min = 36.dp).background(KodexColors.panel).padding(horizontal = 8.dp, vertical = 8.dp),
+            modifier = Modifier
+                .widthIn(min = 36.dp)
+                .background(KodexColors.panel)
+                .padding(horizontal = 8.dp, vertical = 8.dp),
         )
+
         BasicTextField(
-            value = value,
-            onValueChange = {
-                val changed = it.text != value.text
-                value = it
-                if (changed) onChange(it.text)
-            },
-            textStyle = mono.copy(color = KodexColors.text),
+            state = state,
+            textStyle = mono,
             cursorBrush = SolidColor(KodexColors.accent),
-            visualTransformation = transformation,
-            softWrap = false,
-            modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 8.dp),
+            // Single long lines; horizontal scroll handles overflow
+            lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = Int.MAX_VALUE),
+            modifier = Modifier
+                .weight(1f)
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 10.dp, vertical = 8.dp),
         )
     }
 }
