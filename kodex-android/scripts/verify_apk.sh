@@ -28,7 +28,19 @@ if [ -n "$AAPT2" ]; then
   echo "$BADGE" | grep -q "versionName='$VERSION'" && ok "version $VERSION" || fail "versionName is not $VERSION"
   echo "$BADGE" | grep -q "application-label:'Kodex'" && ok "label Kodex" || fail "app label is not Kodex"
   echo "$BADGE" | grep -q "launchable-activity" && ok "launchable activity" || fail "no launcher activity"
-  echo "$BADGE" | grep -q "^uses-permission" && fail "unexpected permission: $(echo "$BADGE" | grep '^uses-permission' | head -2)" || ok "no permissions (fully offline)"
+
+  # Allow the AndroidX-generated dynamic-receiver guard; reject anything else
+  PERMS=$(echo "$BADGE" | grep '^uses-permission' || true)
+  if [ -z "$PERMS" ]; then
+    ok "no permissions (fully offline)"
+  else
+    EXTRA=$(echo "$PERMS" | grep -v "DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" || true)
+    if [ -z "$EXTRA" ]; then
+      ok "no user permissions (AndroidX dynamic-receiver guard only)"
+    else
+      fail "unexpected permission: $(echo "$EXTRA" | head -2)"
+    fi
+  fi
 else
   echo "note: aapt2 not found, badging checks skipped"
 fi
