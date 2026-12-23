@@ -1,0 +1,9 @@
+/build/
+/app/build/
+/.gradle/
+/local.properties
+/third_party/
+/app/src/main/assets/toolchain/clang/
+*.iml
+.idea/
+.DS_Store

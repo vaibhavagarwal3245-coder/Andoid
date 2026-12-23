@@ -1,0 +1,8 @@
+<resources>
+    <style name="Theme.Kodex" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#FF0E1117</item>
+        <item name="android:statusBarColor">#FF0E1117</item>
+        <item name="android:navigationBarColor">#FF0E1117</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>
