@@ -1,0 +1,178 @@
+name: Build Kodex Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ "main" ]
+
+permissions:
+  contents: read
+
+env:
+  APP_VERSION_NAME: "1.0"
+
+jobs:
+  # Cheap Linux checks that run real code: the Python layer (runner, bridge shim, SQL shell) on CPython 3.12
+  # (the version Chaquopy ships), the toolchain host JS, and the static Android project checker.
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Locate Android project folder
+        shell: bash
+        run: |
+          set -euo pipefail
+          FOUND=$(find . -maxdepth 6 -type f -path '*/scripts/verify_android_project.py' | head -n1 || true)
+          if [ -z "$FOUND" ]; then
+            echo "::error::scripts/verify_android_project.py not found. Push the WHOLE Kodex Android project."
+            find . -maxdepth 3 -not -path './.git/*' | head -60
+            exit 1
+          fi
+          DIR=$(cd "$(dirname "$(dirname "$FOUND")")" && pwd)
+          echo "ANDROID_DIR=$DIR" >> "$GITHUB_ENV"
+          echo "Android project folder: $DIR"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Pillow (icon size checks)
+        run: pip install pillow
+      - name: Static project check
+        working-directory: ${{ env.ANDROID_DIR }}
+        run: python3 scripts/verify_android_project.py
+      - name: Shell script syntax
+        working-directory: ${{ env.ANDROID_DIR }}
+        run: for f in scripts/*.sh; do bash -n "$f"; done
+      - name: Toolchain host JS test
+        working-directory: ${{ env.ANDROID_DIR }}
+        run: node tests/test_host_js.mjs
+      - name: Python layer tests (runner, input, Stop, wheels, SQL shell)
+        working-directory: ${{ env.ANDROID_DIR }}
+        run: python3 tests/test_android_python.py
+
+  build:
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Locate Android project folder
+        shell: bash
+        run: |
+          set -euo pipefail
+          FOUND=$(find . -maxdepth 6 -type f -path '*/scripts/verify_android_project.py' | head -n1 || true)
+          [ -n "$FOUND" ] || { echo "::error::Android project not found"; exit 1; }
+          DIR=$(cd "$(dirname "$(dirname "$FOUND")")" && pwd)
+          echo "ANDROID_DIR=$DIR" >> "$GITHUB_ENV"
+          echo "Android project folder: $DIR"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      # Chaquopy needs a Python on the build machine with the same major.minor as the app's (3.12).
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.10.2"
+
+      - name: Install Android SDK components
+        working-directory: ${{ env.ANDROID_DIR }}
+        run: |
+          set -euo pipefail
+          source scripts/deps.env
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0" "ndk;${ANDROID_NDK_VERSION}" "cmake;${ANDROID_CMAKE_VERSION}"
+
+      - name: Cache fetched dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ env.ANDROID_DIR }}/third_party/wamr
+            ${{ env.ANDROID_DIR }}/app/src/main/assets/toolchain/clang
+          key: android-deps-${{ hashFiles('**/scripts/deps.env', '**/scripts/fetch_wamr.sh', '**/scripts/fetch_clang_toolchain.sh') }}
+
+      - name: Fetch Clang/LLD for WebAssembly (YoWASP)
+        working-directory: ${{ env.ANDROID_DIR }}
+        run: bash scripts/fetch_clang_toolchain.sh
+      - name: Fetch WAMR interpreter source
+        working-directory: ${{ env.ANDROID_DIR }}
+        run: bash scripts/fetch_wamr.sh
+
+      - name: Verify project and dependencies (strict)
+        working-directory: ${{ env.ANDROID_DIR }}
+        run: |
+          pip install pillow
+          python3 scripts/verify_android_project.py --strict
+
+      - name: Build debug and release APKs
+        working-directory: ${{ env.ANDROID_DIR }}
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          gradle assembleDebug assembleRelease --stacktrace --no-daemon 2>&1 | tee build/gradle-build.log | tail -n 80
+          exit "${PIPESTATUS[0]}"
+
+      - name: Collect APKs
+        working-directory: ${{ env.ANDROID_DIR }}
+        run: |
+          set -euo pipefail
+          mkdir -p build/apk
+          cp app/build/outputs/apk/debug/app-debug.apk build/apk/Kodex-debug.apk
+          cp app/build/outputs/apk/release/app-release.apk build/apk/Kodex-release.apk
+          ls -lh build/apk
+
+      - name: Upload APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: Kodex-APKs
+          path: ${{ env.ANDROID_DIR }}/build/apk/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Verify APK structure
+        working-directory: ${{ env.ANDROID_DIR }}
+        run: |
+          bash scripts/verify_apk.sh build/apk/Kodex-debug.apk "$APP_VERSION_NAME"
+          bash scripts/verify_apk.sh build/apk/Kodex-release.apk "$APP_VERSION_NAME"
+
+      # ---------------- real execution tests on an Android emulator ----------------
+      - name: Enable KVM for the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run C / C++ / Python / SQL self-test on the emulator
+        id: selftest
+        continue-on-error: true
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          ram-size: 4096M
+          heap-size: 1024M
+          disable-animations: true
+          working-directory: ${{ env.ANDROID_DIR }}
+          script: bash scripts/run_emulator_selftest.sh build/apk/Kodex-debug.apk build/selftest 1800
+
+      - name: Upload logs and self-test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-logs-and-selftest
+          path: |
+            ${{ env.ANDROID_DIR }}/build/gradle-build.log
+            ${{ env.ANDROID_DIR }}/build/selftest
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Gate on self-test result
+        if: steps.selftest.outcome == 'failure'
+        run: |
+          echo "::error::The emulator self-test failed. The APKs were still produced, but C/C++/Python/SQL execution is NOT verified. See the android-logs-and-selftest artifact."
+          exit 1
